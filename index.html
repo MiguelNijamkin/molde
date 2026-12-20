@@ -260,9 +260,11 @@ function ctx(o,k){const c=k%3,r=k/3|0,g=(cc,rr,bit)=>cc<0||cc>2||rr<0||rr>4?0:(o
 function styled(p,c){const o=p.cells[c];return o.map((v,k)=>{const s=p.style[ctx(o,k)];return s==null?v:s})}
 function eff(p,c){const L=p.locks[c];if(L&&L.cells)return L.cells;const st=styled(p,c),m=p.man[c]||{};return st.map((v,k)=>m[k]==null?v:m[k])}
 /* Aprende reglas comparando una forma con un esqueleto: cada situación toma la forma más votada. */
-function learn(p,c,shape,skel){const votes={};skel.forEach((v,k)=>{const key=ctx(skel,k);(votes[key]=votes[key]||{})[shape[k]]=(votes[key][shape[k]]||0)+1});let n=0;
+function learn(p,c,shape,skel){return learnMany(p,[[c,shape,skel]])}
+/* varias letras votan juntas (palabra desde foto); después cada una guarda como retoque lo que la regla no cubre */
+function learnMany(p,L){const votes={};for(const[,shape,skel]of L)skel.forEach((v,k)=>{const key=ctx(skel,k);(votes[key]=votes[key]||{})[shape[k]]=(votes[key][shape[k]]||0)+1});let n=0;
   for(const key in votes){const o=+key.split(':')[0],best=+Object.entries(votes[key]).sort((a,b)=>b[1]-a[1])[0][0];if(best===o)delete p.style[key];else{p.style[key]=best;n++}}
-  p.cells[c]=skel.slice();p.man[c]={};const st=styled(p,c);shape.forEach((v,k)=>{if(st[k]!==v)p.man[c][k]=v});return n}
+  for(const[c,shape,skel]of L){p.cells[c]=skel.slice();p.man[c]={};const st=styled(p,c);shape.forEach((v,k)=>{if(st[k]!==v)p.man[c][k]=v})}return n}
 
 /* ---------- geometría ---------- */
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],cross=(a,b)=>a[0]*b[1]-a[1]*b[0],dot=(a,b)=>a[0]*b[0]+a[1]*b[1],len=a=>Math.hypot(a[0],a[1]);
@@ -309,7 +311,7 @@ function undo(dir){checkpoint();const h=H(),ni=h.i+dir;if(ni<0||ni>=h.s.length)r
 const LS='molde.v1';let db=null,col=null;const inflight={},queued={};
 function lsSave(){try{localStorage.setItem(LS,JSON.stringify({projects:projects.filter(p=>p.touched),active,sel}))}catch(e){}}
 function persist(){lsSave();if(!db)return;for(const p of projects)if(p.touched&&p.updated>(p.saved||0))dbWrite(p)}
-function dbWrite(p){if(inflight[p.id]){queued[p.id]=1;return}inflight[p.id]=1;const data=strip(p);data.updated=p.updated;data.touched=true;
+function dbWrite(p){if(p.deleted)return;if(inflight[p.id]){queued[p.id]=1;return}inflight[p.id]=1;const data=strip(p);data.updated=p.updated;data.touched=true;
   db.doc(col+'/'+p.id).set(data).then(()=>{p.saved=data.updated;saveSt('Guardado en tu cuenta')}).catch(err=>saveSt('No se pudo guardar en tu cuenta ('+(err?.code||err?.message||'error')+'); queda en este navegador')).finally(()=>{inflight[p.id]=0;if(queued[p.id]){queued[p.id]=0;dbWrite(p)}})}
 function saveSt(t){$('saveSt').textContent=t}
 async function connectDb(){saveSt('Guardado en este navegador');try{if(!window.claude?.use)return;const[d,u]=await Promise.all([claude.use('db'),claude.use('user')]);if(!d||!u)return saveSt('Guardado solo en este navegador');const id=await u.id();if(!id)return;
@@ -377,8 +379,8 @@ function renameTab(i){const b=$('tabs').querySelector(`[data-t="${i}"]`);if(!b)r
 function newProject(p){checkpoint();projects.push(p||fresh('Sin título '+(projects.length+1)));active=projects.length-1;cur().touched=true;cur().open=true;renderAll();persist()}
 function closeTab(i){checkpoint();const p=projects[i];p.open=false;p.touched=true;p.updated=Date.now();if(active===i){const j=projects.findIndex((q,k)=>k!==i&&q.open!==false);active=j>=0?j:i}renderAll();persist();toast('“'+p.name+'” quedó guardado en Mis tipografías')}
 function openProject(i){checkpoint();projects[i].open=true;active=i;renderAll();lsSave()}
-async function delProject(i){if(!await ask('¿Borrar “'+projects[i].name+'”?','Se borra el proyecto y no se puede recuperar.','Borrar'))return;const p=projects.splice(i,1)[0];
-  if(db)db.doc(col+'/'+p.id).delete().catch(()=>{});if(!projects.length)projects.push(fresh());if(active>=i)active=Math.max(0,active-1);if(projects[active].open===false)projects[active].open=true;renderAll();lsSave();if(!$('gal').hidden)renderGal()}
+async function delProject(i){if(!await ask('¿Borrar “'+projects[i].name+'”?','Se borra el proyecto y no se puede recuperar.','Borrar'))return;const p=projects.splice(i,1)[0];p.deleted=1;queued[p.id]=0;
+  if(db)db.doc(col+'/'+p.id).delete().catch(()=>{});if(!projects.length)projects.push(fresh());if(active>i)active--;else if(active===i){const j=projects.findIndex(q=>q.open!==false);active=j>=0?j:0}if(projects[active].open===false)projects[active].open=true;renderAll();lsSave();if(!$('gal').hidden)renderGal()}
 
 /* ---------- controles ---------- */
 const CTL=[['size','Tamaño',24,240,1],['track','Tracking',-30,80,1],['lead','Interlineado',-40,160,1],['radius','Redondeo',0,40,.5],['ratio','Ancho',.3,1.3,.01]];
@@ -473,7 +475,7 @@ $('undo').onclick=()=>undo(-1);$('redo').onclick=()=>undo(1);
 $('fileMenu').onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;$('fileMenu').hidden=true;const a=b.dataset.act,p=cur();
   if(a==='gal')openGal();
   if(a==='new')newProject();
-  if(a==='dup'){const q=clone(p);q.id=uid();q.name=p.name+' (copia)';newProject(q)}
+  if(a==='dup'){const q=clone(p);q.id=uid();q.name=p.name+' (copia)';q.updated=Date.now();delete q.saved;newProject(q)}
   if(a==='rename')renameTab(active);
   if(a==='reset'&&await ask('¿Volver al diseño original?','La grilla, las formas y los bloqueos vuelven a como empezaron. Se puede deshacer.','Volver')){const f=fresh(p.name);f.id=p.id;f.sample=p.sample;f.ink=p.ink;f.paper=p.paper;projects[active]=f;checkpoint();renderAll();changed()}
   if(a==='png')exportPNG(false);if(a==='pngA')exportPNG(true);if(a==='svg')exportSVG();if(a==='otf')exportOTF();
@@ -545,16 +547,17 @@ function flatten(){const{w,h}=F,inv=$('fInv').checked,g=Float32Array.from(F.raw,
   const out=new Uint8Array(w*h);for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){const fx=Math.min(B-1,Math.max(0,xx/cw-.5)),fy=Math.min(B-1,Math.max(0,y/ch-.5)),x0=Math.floor(fx),y0=Math.floor(fy),x1=Math.min(B-1,x0+1),y1=Math.min(B-1,y0+1),ax=fx-x0,ay=fy-y0;
     const b=(bg[y0*B+x0]*(1-ax)+bg[y0*B+x1]*ax)*(1-ay)+(bg[y1*B+x0]*(1-ax)+bg[y1*B+x1]*ax)*ay;out[y*w+xx]=Math.max(0,Math.min(255,g[y*w+xx]/Math.max(1,b)*235))}
   F.gray=out}
-/* componentes conectados; "toca el borde" se mide contra la zona elegida */
+/* componentes conectados; touch: toca el borde de la foto; edge: toca el borde del recorte */
 function comps(b){const{w,h}=F,[rx0,ry0,rx1,ry1]=F.roi||[0,0,w,h],lab=new Int32Array(w*h),cs=[];let id=0;const st=[];
-  for(let i=0;i<w*h;i++){if(!b[i]||lab[i])continue;id++;let area=0,touch=false;st.push(i);lab[i]=id;while(st.length){const j=st.pop(),x=j%w,y=(j/w)|0;area++;if(x<=rx0||y<=ry0||x>=rx1-1||y>=ry1-1)touch=true;
-    for(const k of[j-1,j+1,j-w,j+w]){if(k<0||k>=w*h||lab[k]||!b[k])continue;if((k===j-1&&x===0)||(k===j+1&&x===w-1))continue;lab[k]=id;st.push(k)}}cs.push({id,area,touch})}
+  for(let i=0;i<w*h;i++){if(!b[i]||lab[i])continue;id++;let area=0,touch=false,edge=false;st.push(i);lab[i]=id;while(st.length){const j=st.pop(),x=j%w,y=(j/w)|0;area++;if(x===0||y===0||x===w-1||y===h-1)touch=true;if(x<=rx0||y<=ry0||x>=rx1-1||y>=ry1-1)edge=true;
+    for(const k of[j-1,j+1,j-w,j+w]){if(k<0||k>=w*h||lab[k]||!b[k])continue;if((k===j-1&&x===0)||(k===j+1&&x===w-1))continue;lab[k]=id;st.push(k)}}cs.push({id,area,touch,edge})}
   return{lab,cs}}
 const keepIds=(lab,keep)=>{const o=new Uint8Array(lab.length);for(let i=0;i<lab.length;i++)o[i]=keep.has(lab[i])?1:0;return o};
 /* una letra: se queda con la forma principal; descarta manchas chicas y lo que toca el borde */
 function keepLetter(b){const{lab,cs}=comps(b);if(!cs.length)return b;const main=cs.reduce((a,c)=>c.area*(c.touch?.3:1)>a.area*(a.touch?.3:1)?c:a);return keepIds(lab,new Set(cs.filter(c=>c===main||(!c.touch&&c.area>=main.area*.03)).map(c=>c.id)))}
 /* una palabra: se queda con todas las formas que no son manchas */
-function keepText(b){const{lab,cs}=comps(b);if(!cs.length)return b;const big=Math.max(...cs.map(c=>c.area));return keepIds(lab,new Set(cs.filter(c=>c.area>=big*.02&&!(c.touch&&c.area<big*.5)).map(c=>c.id)))}
+function keepText(b){const{lab,cs}=comps(b);if(!cs.length)return b;const big=Math.max(...cs.map(c=>c.area));return keepIds(lab,new Set(cs.filter(c=>c.area>=big*.02&&!(c.touch&&c.area<big*.5)&&!(c.edge&&c.area<big*.25)).map(c=>c.id)))}
+const NARROW='I1!.,-';
 const wordChars=()=>[...norm($('fWord').value)].filter(c=>CH.includes(c));
 const med=a=>{const v=a.slice().sort((x,y)=>x-y);return v.length?v[v.length>>1]:0};
 /* separa la palabra en letras por columnas con tinta; junta o parte hasta que haya tantas como letras escritas */
@@ -574,13 +577,13 @@ function binarWord(b){const{w,h}=F;b=keepText(b);F.bin=b;const cs=wordChars();F.
     for(let ty=0;ty<TH;ty++)for(let tx=0;tx<TW;tx++){let v=0;for(const[ox,oy]of[[.25,.25],[.75,.25],[.25,.75],[.75,.75]]){const sx=Math.floor(cx+(tx+ox-TW/2)/sc),sy=Math.floor(bt+(ty+oy)/sc);if(sx>=L.x0&&sx<L.x1&&sy>=0&&sy<h)v+=b[sy*w+sx]}M[ty*TW+tx]=v>=2?1:0}
     L.T={mask:M,TW,TH};const cw=Math.max(1,Math.round(TW/sc)),cr=document.createElement('canvas');cr.width=cw;cr.height=bh;cr.getContext('2d').drawImage(F.src,Math.round(cx-cw/2),bt,cw,bh,0,0,cw,bh);F.crops[L.ch]=cr.toDataURL('image/jpeg',.85)}
   F.mask=1;const miss=cs.length-F.letters.length;
-  $('segNote').textContent=`Encontré ${F.letters.length} letra${F.letters.length===1?'':'s'}: ${F.letters.map(L=>L.ch).join(' · ')}.`+(miss>0?` Faltan ${miss}: revisá lo escrito o el umbral.`:' Si algún corte quedó mal, recortá la zona o cambiá el umbral.')+(F.roi?'':' Consejo: arrastrá sobre la foto para marcar solo la palabra; sale mucho mejor.');
+  $('segNote').textContent=`Encontré ${F.letters.length} letra${F.letters.length===1?'':'s'}: ${F.letters.map(L=>L.ch).join(' · ')}.`+(F.letters.some(L=>NARROW.includes(L.ch))?' Las letras angostas (I, 1, signos) se separan pero no se copian.':'')+(miss>0?` Faltan ${miss}: revisá lo escrito o el umbral.`:' Si algún corte quedó mal, recortá la zona o cambiá el umbral.')+(F.roi?'':' Consejo: arrastrá sobre la foto para marcar solo la palabra; sale mucho mejor.');
   drawPrev();renderEd();fLabel()}
 function binar(){const{w,h}=F;let b=new Uint8Array(w*h);for(let i=0;i<w*h;i++)b[i]=F.in[i]&&F.gray[i]<=F.thr?1:0;F.fitted=null;
   if(F.mode==='word')return binarWord(b);
   $('segNote').textContent='';b=keepLetter(b);F.bin=b;
   const cc=new Array(w).fill(0),rc=new Array(h).fill(0);for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(b[y*w+x]){cc[x]++;rc[y]++}
-  const mc=Math.max(...cc),mr=Math.max(...rc);if(!mc){F.box=null;drawPrev();return}
+  const mc=Math.max(...cc),mr=Math.max(...rc);if(!mc){F.box=null;F.mask=null;drawPrev();return}
   const tc=Math.max(1,mc*.03),tr=Math.max(1,mr*.03);let x0=cc.findIndex(v=>v>=tc),x1=w-1-[...cc].reverse().findIndex(v=>v>=tc),y0=rc.findIndex(v=>v>=tr),y1=h-1-[...rc].reverse().findIndex(v=>v>=tr);
   F.box=[x0,y0,x1-x0+1,y1-y0+1];const bw=F.box[2],bh=F.box[3];F.TH=90;F.TW=Math.max(12,Math.min(220,Math.round(90*bw/bh)));
   const M=new Uint8Array(F.TW*F.TH);for(let ty=0;ty<F.TH;ty++)for(let tx=0;tx<F.TW;tx++){const sx0=x0+tx*bw/F.TW,sx1=x0+(tx+1)*bw/F.TW,sy0=y0+ty*bh/F.TH,sy1=y0+(ty+1)*bh/F.TH;let s=0,c=0;
@@ -593,7 +596,7 @@ function drawPrev(){const cv=$('fcv');if(F.mode==='word'&&F.box)return drawWord(
   const g=F.fitted||{p:cur(),c:$('fChar').value};if(!g.c)return;const gg=glyph(g.p,g.c);x.save();x.translate(20,20);x.scale(W/gg.W,Hh/100);x.strokeStyle='#ff4a17';x.lineWidth=2.2*100/Hh;x.stroke(new Path2D(gg.d));x.restore()}
 $('fThr').oninput=e=>{F.thr=+e.target.value;if(F.img)binar()};$('fAuto').onclick=()=>{if(!F.img)return;prep(true)};
 $('fInv').onchange=()=>{if(!F.img)return;flatten();F.thr=otsu();$('fThr').value=F.thr;binar()};$('fChar').onchange=()=>{F.fitted=null;drawPrev();fLabel()};
-function fLabel(){if(F.mode==='word'){const n=new Set((F.letters||[]).map(L=>L.ch)).size;$('fRun').disabled=!n;$('fRun').textContent=n?`Ajustar el abecedario a ${n===1?'esta letra':'estas '+n+' letras'}`:'Escribí qué dice la foto';return}
+function fLabel(){if(F.mode==='word'){const n=wordTargets().length;$('fRun').disabled=!n;$('fRun').textContent=n?`Ajustar el abecedario a ${n===1?'esta letra':'estas '+n+' letras'}`:'Escribí qué dice la foto';return}
   const c=$('fChar').value;$('fRun').disabled=!c;$('fRun').textContent=c?`Ajustar el abecedario a esta ${c}`:'Elegí qué letra es para ajustar'}
 /* foto completa: arrastrar marca la zona que se usa */
 function drawSrc(){const cv=$('fsrc');if(!F.src)return;cv.width=F.w;cv.height=F.h;const x=cv.getContext('2d');x.drawImage(F.src,0,0);if(!F.roi&&!F.drag)return;
@@ -652,16 +655,17 @@ const fOpts=()=>({spread:$('oSpread').checked,pat:$('oPat').checked,grid:$('oGri
 function fit(){const p=cur(),c=$('fChar').value,o=fOpts(),ratio=o.rat?Math.max(.3,Math.min(1.3,F.box[2]/F.box[3])):p.ratio;
   const r=fitMany([{c,T:F}],o,ratio);return{s:r.s,cells:r.cs[0],c,score:r.score,o}}
 /* palabra: cada letra distinta de la foto aporta su máscara; todas comparten la grilla */
-function wordTargets(){const seen=new Set(),L=[];for(const l of F.letters||[])if(l.T&&!seen.has(l.ch)){seen.add(l.ch);L.push({c:l.ch,T:l.T})}return L}
+/* las angostas (I, 1, !, .) no entran: en una grilla pensada para letras anchas solo deforman */
+function wordTargets(){const seen=new Set(),L=[];for(const l of F.letters||[])if(l.T&&!seen.has(l.ch)&&!NARROW.includes(l.ch)){seen.add(l.ch);L.push({c:l.ch,T:l.T})}return L}
 function applyCells(p,c,cells,o){delete p.locks[c];if(!o.pat)return;if(o.spread)learn(p,c,cells,p.cells[c].slice());else{p.man[c]={};const st=styled(p,c);cells.forEach((v,k)=>{if(st[k]!==v)p.man[c][k]=v})}}
-$('fRun').onclick=()=>{if(F.mode==='word')return runWord();if(!F.mask)return toast('Primero subí una foto');if(!$('fChar').value)return toast('Elegí qué letra es');$('fRun').disabled=true;$('fRun').textContent='Ajustando…';
+$('fRun').onclick=()=>{if(F.mode==='word')return runWord();if(!F.mask||!F.box)return toast(F.img?'No encuentro la letra: probá el umbral o recortá otra zona':'Primero subí una foto');if(!$('fChar').value)return toast('Elegí qué letra es');$('fRun').disabled=true;$('fRun').textContent='Ajustando…';
   setTimeout(()=>{try{const before=iou(shapeOf(cur(),$('fChar').value),eff(cur(),$('fChar').value));const r=fit(),p=cur();checkpoint();
     if(r.o.grid){p.x=r.s.x;p.y=r.s.y;p.off={}}if(r.o.rat)p.ratio=r.s.ratio;if(r.o.rad)p.radius=r.s.radius;applyCells(p,r.c,r.cells,r.o);sel=r.c;
     syncCtls();changed();checkpoint();F.fitted=null;drawPrev();$('score').textContent=Math.round(r.score*100)+'%';$('scoreNote').textContent=`de coincidencia con la foto (antes ${Math.round(before*100)}%). Se puede deshacer.`}
     finally{fLabel()}},30)};
 function runWord(){const L=wordTargets();if(!L.length)return toast('Escribí qué dice la foto');$('fRun').disabled=true;$('fRun').textContent='Ajustando…';
   setTimeout(()=>{try{const p0=cur(),before=L.reduce((a,l)=>a+iou(shapeOf(p0,l.c),eff(p0,l.c),l.T),0)/L.length,o=fOpts(),r=fitMany(L,o,o.rat?F.wratio:p0.ratio,L.length>3),p=cur();checkpoint();
-    if(o.grid){p.x=r.s.x;p.y=r.s.y;p.off={}}if(o.rat)p.ratio=r.s.ratio;if(o.rad)p.radius=r.s.radius;L.forEach((l,i)=>applyCells(p,l.c,r.cs[i],o));sel=L[0].c;
+    if(o.grid){p.x=r.s.x;p.y=r.s.y;p.off={}}if(o.rat)p.ratio=r.s.ratio;if(o.rad)p.radius=r.s.radius;if(o.pat&&o.spread){L.forEach(l=>delete p.locks[l.c]);learnMany(p,L.map((l,i)=>[l.c,r.cs[i],p.cells[l.c].slice()]))}else L.forEach((l,i)=>applyCells(p,l.c,r.cs[i],o));sel=L[0].c;
     syncCtls();changed();checkpoint();drawPrev();$('score').textContent=Math.round(r.score*100)+'%';
     $('scoreNote').textContent=`de coincidencia promedio (antes ${Math.round(before*100)}%): ${L.map((l,i)=>l.c+' '+Math.round(r.per[i]*100)+'%').join(', ')}. Se puede deshacer.`}
     finally{fLabel()}},30)}
@@ -701,12 +705,14 @@ $('gal').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   if(d.dup!=null){const q=clone(projects[+d.dup]);q.id=uid();q.name=q.name+' (copia)';q.updated=Date.now();q.touched=true;q.open=false;projects.push(q);persist();renderGal()}
   if(d.js!=null){const p=projects[+d.js];save(slug(p.name)+'.json',JSON.stringify(strip(p),null,1))}
   if(d.del!=null)delProject(+d.del)});
-$('bkDown').onclick=()=>save('molde-copia-'+new Date().toLocaleDateString('sv')+'.json',JSON.stringify({molde:1,guardado:Date.now(),projects:projects.map(strip)}));
+$('bkDown').onclick=()=>save('molde-copia-'+new Date().toLocaleDateString('sv')+'.json',JSON.stringify({molde:1,guardado:Date.now(),projects:projects.map(p=>({...strip(p),updated:p.updated||0}))}));
 $('bkUp').onclick=()=>$('bkIn').click();
 $('bkIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let data;try{data=JSON.parse(await f.text())}catch(err){return toast('Ese archivo no es una copia de Molde')}
   const list=Array.isArray(data?.projects)?data.projects:(data?.cells?[data]:null);if(!list)return toast('Ese archivo no es una copia de Molde');let n=0;
-  for(const raw of list){if(!raw||!raw.cells)continue;const q=fix(raw);q.touched=true;q.open=false;q.updated=q.updated||Date.now();const i=projects.findIndex(p=>p.id===q.id);if(i<0){projects.push(q);n++}else if((q.updated||0)>(projects[i].updated||0)&&i!==active){projects[i]=q;n++}}
-  persist();renderGal();toast(n?`${n} tipografía${n===1?'':'s'} restaurada${n===1?'':'s'}`:'Ya estaban todas')};
+  let skip=0,old=0;
+  for(const raw of list){if(!raw||!raw.cells)continue;const up=+raw.updated||0,q=fix(raw);q.touched=true;q.updated=up;delete q.saved;const i=projects.findIndex(p=>p.id===q.id);
+    if(i<0){q.open=false;projects.push(q);n++}else if(up>(projects[i].updated||0)){if(i===active){skip++;continue}q.open=projects[i].open;projects[i]=q;n++}else old++}
+  persist();renderGal();toast((n?`${n} tipografía${n===1?'':'s'} restaurada${n===1?'':'s'}`:'No se restauró nada')+(old?`; ${old} ya estaba${old===1?'':'n'} igual o más nueva${old===1?'':'s'} acá`:'')+(skip?`; ${skip} es la que tenés abierta: cambiá de pestaña y restaurá de nuevo`:''))};
 
 /* ---------- importar tipografía ---------- */
 const refs={};let refShow=true;
