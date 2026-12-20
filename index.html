@@ -262,7 +262,7 @@ body[data-step="6"] .top{visibility:visible;padding-right:125px}
     <div class="grp" role="group" aria-labelledby="hStyle">
       <h2 class="sh" id="hStyle">Estilo de todas las letras</h2>
       <div class="row">
-        <button id="spread" class="on" title="Lo que cambiás en una celda se copia a todas las celdas que están en la misma situación en las demás letras">Contagiar</button>
+        <button id="spread" title="Lo que cambiás en una celda se copia a todas las celdas que están en la misma situación en las demás letras">Contagiar</button>
         <button id="learnBtn" title="Compara esta letra con su forma original y copia esas diferencias al resto">Copiar estilo de esta letra</button>
         <button id="styleClr" title="Borra todas las reglas de estilo">Borrar reglas</button>
       </div>
@@ -398,15 +398,15 @@ const GEO=['x','y','off','ratio','radius','lo'];
 const VIO='#6232cb',VIO_A='rgba(91,43,214,.75)',YEL='#ffd400',BLK='#111111';
 
 function dark(){return document.documentElement.dataset.theme==='dark'}
-function fresh(name){return{id:uid(),name:name||'Sin título',updated:Date.now(),x:[.17,.83],y:[.1,.45,.55,.9],off:{},ratio:.62,radius:0,size:84,track:14,lead:30,align:'left',outline:false,mirror:true,ink:dark()?'#ffffff':'#000000',paper:dark()?'#000000':'#ffffff',cells:Object.fromEntries(GL.map(c=>[c,parse(BASE[c])])),lo:{},style:{},man:{},pts:{},spread:true,open:true,locks:{},kern:{},sample:'EL VELOZ MURCIÉLAGO HINDÚ COMÍA FELIZ CARDILLO Y KIWI'}}
+function fresh(name){return{id:uid(),name:name||'Sin título',updated:Date.now(),x:[.17,.83],y:[.1,.45,.55,.9],off:{},ratio:.62,radius:0,size:84,track:14,lead:30,align:'left',outline:false,mirror:true,ink:dark()?'#ffffff':'#000000',paper:dark()?'#000000':'#ffffff',cells:Object.fromEntries(GL.map(c=>[c,parse(BASE[c])])),lo:{},style:{},man:{},pts:{},spread:false,open:true,locks:{},kern:{},sample:'EL VELOZ MURCIÉLAGO HINDÚ COMÍA FELIZ CARDILLO Y KIWI'}}
 function readProject(p){
   const map=v=>v&&typeof v==='object'&&!Array.isArray(v);
   const vector=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(Number.isFinite);
   const cells=v=>vector(v,15)&&v.every(n=>Number.isInteger(n)&&n>=0&&n<=15);
   if(!map(p)||!map(p.cells)||!CH.some(c=>cells(p.cells[c]))||!Object.values(p.cells).every(cells))throw Error('Celdas inválidas');
   fix(p);
-  const geometry=g=>map(g)&&vector(g.x,2)&&vector(g.y,4)&&Number.isFinite(g.radius)&&Number.isFinite(g.ratio)&&g.ratio>0&&map(g.off);
-  if(!geometry(p)||!['locks','style','man','pts','kern'].every(k=>map(p[k]))||
+  const geometry=g=>map(g)&&vector(g.x,2)&&vector(g.y,4)&&Number.isFinite(g.radius)&&Number.isFinite(g.ratio)&&g.ratio>0&&map(g.off)&&Object.values(g.off).every(v=>vector(v,2));
+  if(!geometry(p)||!['locks','style','man','pts','kern'].every(k=>map(p[k]))||!Object.values(p.pts).every(m=>map(m)&&Object.values(m).every(v=>vector(v,2)))||!Object.values(p.kern).every(Number.isFinite)||
     !Object.values(p.locks).every(g=>geometry(g)&&cells(g.cells))||
     ![p.size,p.track,p.lead].every(Number.isFinite)||p.size<=0||
     typeof p.sample!=='string'||typeof p.name!=='string'||typeof p.id!=='string'||p.id in Object.prototype||!/^[a-zA-Z0-9_-]+$/.test(p.id)||
@@ -479,7 +479,9 @@ function lsSave(){const kept=projects.filter(p=>p.touched);try{localStorage.setI
 function persist(){const ok=lsSave();if(db)for(const p of projects)if(p.touched&&p.updated>(p.saved||0))dbWrite(p);return ok}
 /* al cerrar o esconder la pestaña: guarda ya lo que estaba esperando el temporizador */
 const flush=()=>{if(!projects.length)return;clearTimeout(saveT);checkpoint();persist()};
-window.addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush()});
+window.addEventListener('pagehide',flush);
+/* otra pestaña guardó: suma sus proyectos nuevos y los más recientes (salvo el abierto acá), así el próximo guardado no los pisa */
+window.addEventListener('storage',e=>{if(e.key!==LS||!e.newValue)return;let d;try{d=JSON.parse(e.newValue)}catch{return}let n=0;for(const x of d.projects||[]){const q=fix(x),i=projects.findIndex(p=>p.id===q.id);if(i<0){q.open=false;projects.push(q);n++}else if(i!==active&&(q.updated||0)>(projects[i].updated||0)){projects[i]=q;n++}}if(n){renderAll();if(!$('gal').hidden)renderGal()}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush()});
 function dbWrite(p){if(p.deleted||p.deleting)return;if(inflight[p.id]){queued[p.id]=1;return}const data=strip(p);data.updated=p.updated;data.touched=true;
   inflight[p.id]=db.doc(col+'/'+p.id).set(data).then(()=>{p.saved=data.updated;saveSt('Guardado en tu cuenta')}).catch(err=>saveSt('No se pudo guardar en tu cuenta ('+(err?.code||err?.message||'error')+'); queda en este navegador')).finally(()=>{inflight[p.id]=null;if(queued[p.id]){queued[p.id]=0;const q=projects.find(x=>x.id===p.id);if(q&&q.updated>(q.saved||0))dbWrite(q)}})}
 function saveSt(t){$('saveSt').textContent=t}
@@ -554,7 +556,7 @@ function renderSpec(){const p=cur(),w=spec.clientWidth||600;spec.innerHTML=svgTe
 
 /* ---------- pestañas ---------- */
 function renderTabs(){const op=projects.map((p,i)=>[p,i]).filter(([p,i])=>p.open!==false||i===active);$('tabs').innerHTML=op.map(([p,i])=>`<div class="tab${i===active?' cur':''}"><button data-t="${i}"${i===active?' aria-current="page"':''} title="Doble clic para renombrar">${esc(p.name)}</button>${op.length>1?`<button class="x" data-x="${i}" aria-label="Cerrar ${esc(p.name)}" title="Cerrar la pestaña (el proyecto queda guardado en Mis tipografías)">×</button>`:''}</div>`).join('')+`<button data-new="1" aria-label="Nuevo proyecto" title="Nuevo proyecto" style="border:0;background:none;font-size:20px">+</button>`}
-$('tabs').addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;if(t.dataset.t!=null){checkpoint();active=+t.dataset.t;renderAll();lsSave()}else if(t.dataset.x!=null)closeTab(+t.dataset.x);else if(t.dataset.new)newProject()});
+$('tabs').addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;if(t.dataset.t!=null){if(+t.dataset.t===active)return;checkpoint();active=+t.dataset.t;renderAll();lsSave()}else if(t.dataset.x!=null)closeTab(+t.dataset.x);else if(t.dataset.new)newProject()});
 $('tabs').addEventListener('dblclick',e=>{const t=e.target.closest('[data-t]');if(t)renameTab(+t.dataset.t)});
 function renameTab(i){const b=$('tabs').querySelector(`[data-t="${i}"]`);if(!b)return;const inp=document.createElement('input');inp.value=projects[i].name;inp.id='tabName';b.replaceWith(inp);inp.focus();inp.select();
   let fin=false;const done=ok=>{if(fin)return;fin=true;if(ok&&inp.value.trim()){active=i;cur().name=inp.value.trim().slice(0,60);changed()}renderTabs()};inp.onkeydown=e=>{if(e.key==='Enter')done(true);if(e.key==='Escape')done(false)};inp.onblur=()=>done(true)}
@@ -573,7 +575,7 @@ const CTL=[['size','Tamaño',24,240,1],['track','Tracking',-30,80,1],['lead','In
 for(const[k,,a,b]of CTL){const set=v=>{v=Math.min(b,Math.max(a,+v));if(isNaN(v))return;const p=cur();p[k]=v;if(GEO.includes(k)&&p.locks[sel])0;$('r_'+k).value=v;$('n_'+k).value=v;changed()};$('r_'+k).oninput=e=>set(e.target.value);$('n_'+k).onchange=e=>set(e.target.value)}
 const PRE=[['Recta',{x:[.34,.66],y:[.2,.4,.6,.8],ratio:.62,radius:0}],['Fina',{x:[.15,.85],y:[.1,.45,.55,.9],ratio:.6,radius:2}],['Negra',{x:[.42,.58],y:[.3,.46,.54,.7],ratio:.8,radius:5}],['Condensada',{x:[.3,.7],y:[.18,.41,.59,.82],ratio:.4,radius:6}],['Píldora',{x:[.36,.64],y:[.22,.42,.58,.78],ratio:.66,radius:40}],['Ancha',{x:[.3,.7],y:[.22,.43,.57,.78],ratio:1.05,radius:10}]];
 $('presets').innerHTML=PRE.map((x,i)=>`<button data-pre="${i}">${x[0]}</button>`).join('');
-$('presets').onclick=e=>{const b=e.target.closest('[data-pre]');if(!b)return;Object.assign(cur(),clone(PRE[b.dataset.pre][1]),{off:{}});syncCtls();changed()};
+$('presets').onclick=e=>{const b=e.target.closest('[data-pre]');if(!b)return;Object.assign(cur(),clone(PRE[b.dataset.pre][1]),{off:{},lo:{}});syncCtls();changed()};
 function syncCtls(){const p=cur();for(const[k]of CTL){$('r_'+k).value=p[k];$('n_'+k).value=p[k]}$('ink').value=p.ink;$('paper').value=p.paper;
   $('aL').classList.toggle('on',p.align!=='center');$('aC').classList.toggle('on',p.align==='center');$('outline').classList.toggle('on',p.outline);$('mirror').classList.toggle('on',p.mirror);
   if(document.activeElement!==$('sample'))$('sample').value=p.sample}
@@ -753,12 +755,12 @@ function exportSVG(){save(slug(cur().name)+'.svg',sheet(false).svg)}
 async function exportPNG(a){const s=sheet(a),url=URL.createObjectURL(new Blob([s.svg],{type:'image/svg+xml'})),img=new Image();img.src=url;
   try{await img.decode()}catch(e){toast('No se pudo dibujar la imagen');return}const cv=document.createElement('canvas'),k=2;cv.width=Math.ceil(s.w*k);cv.height=Math.ceil(s.h*k);const x=cv.getContext('2d');x.scale(k,k);x.drawImage(img,0,0,s.w,s.h);URL.revokeObjectURL(url);
   cv.toBlob(b=>b&&save(slug(cur().name)+(a?'-abecedario':'')+'.png',b),'image/png')}
-function loadOT(){return window.opentype?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/opentype.js/1.3.4/opentype.min.js';s.onload=res;s.onerror=rej;document.head.append(s)})}
+function loadOT(){return window.opentype?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/opentype.js/1.3.4/opentype.min.js';s.integrity='sha512-Ro+jjHMdfC0ZYcLjWhxVxZtGWFbIGsfvZbVCU3EYCr/aP4dIyzHkSeuhF3wQHb43wz2UCs0M7o16+lAC3/muYA==';s.crossOrigin='anonymous';s.onload=res;s.onerror=rej;document.head.append(s)})}
 async function exportOTF(){toast('Armando la fuente…');try{await loadOT()}catch(e){return toast('No se pudo cargar el generador de fuentes')}
-  const p=cur(),k=7,sb=Math.round(Math.max(8,p.track*k/2)),ot=window.opentype,gl=[new ot.Glyph({name:'.notdef',unicode:0,advanceWidth:Math.round(60*p.ratio*k),path:new ot.Path()}),new ot.Glyph({name:'space',unicode:32,advanceWidth:Math.round(55*p.ratio*k+2*sb),path:new ot.Path()})];
+  const p=cur(),k=7,sb=Math.round(p.track*k/2),ot=window.opentype,gl=[new ot.Glyph({name:'.notdef',unicode:0,advanceWidth:Math.round(60*p.ratio*k),path:new ot.Path()}),new ot.Glyph({name:'space',unicode:32,advanceWidth:Math.max(1,Math.round(55*p.ratio*k+2*sb)),path:new ot.Path()})];
   const mk=g=>{const path=new ot.Path(),X=x=>Math.round((sb+x*k)*10)/10,Y=y=>Math.round((100-y)*k*10)/10;for(const L of g.lps){segs(L,g.r).forEach((s,i)=>{i?path.lineTo(X(s[0][0]),Y(s[0][1])):path.moveTo(X(s[0][0]),Y(s[0][1]));path.curveTo(X(s[1][0]),Y(s[1][1]),X(s[2][0]),Y(s[2][1]),X(s[3][0]),Y(s[3][1]))});path.close()}return path};
-  for(const c of GL){const g=glyph(p,c),adv=Math.round(g.W*k+2*sb),u=c.charCodeAt(0);gl.push(new ot.Glyph({name:'uni'+u.toString(16).toUpperCase().padStart(4,'0'),unicode:u,advanceWidth:adv,path:mk(g)}))}
-  try{const font=new ot.Font({familyName:p.name||'Molde',styleName:'Regular',unitsPerEm:1000,ascender:800,descender:-200,glyphs:gl});await save(slug(p.name)+'.otf',font.toArrayBuffer())}catch(e){toast('No se pudo armar la fuente')}}
+  for(const c of GL){const g=glyph(p,c),adv=Math.max(1,Math.round(g.W*k+2*sb)),u=c.charCodeAt(0);gl.push(new ot.Glyph({name:'uni'+u.toString(16).toUpperCase().padStart(4,'0'),unicode:u,advanceWidth:adv,path:mk(g)}))}
+  try{const font=new ot.Font({familyName:p.name||'Molde',styleName:'Regular',unitsPerEm:1000,ascender:800,descender:-200,glyphs:gl});if(await save(slug(p.name)+'.otf',font.toArrayBuffer())&&Object.keys(p.kern).length)toast('Listo. La fuente no incluye el kerning por par: opentype.js no lo escribe')}catch(e){toast('No se pudo armar la fuente')}}
 
 /* ---------- letra desde foto ---------- */
 const F={mode:'one',roi:null,crops:null,letters:null,img:null,gray:null,alpha:null,w:0,h:0,thr:128,box:null,mask:null,TW:0,TH:90,fitted:null};
@@ -910,7 +912,7 @@ async function runFit(L,ratioOf,quick){const p=cur(),o=fOpts();for(const l of L)
   F.busy=true;$('fRun').disabled=true;const prog=(n,t)=>{$('fRun').textContent=`Ajustando… ${n} de ${t}`};prog(0,1);await tick();
   try{const before=L.reduce((a,l)=>a+iou(shapeOf(p,l.c),eff(p,l.c),l.T,l.pts),0)/L.length,r=await fitMany(p,L,o,ratioOf(o,p),quick,prog);
     if(cur()!==p)return toast('Cambiaste de proyecto mientras se ajustaba: no se aplicó nada');checkpoint();
-    if(o.grid){p.x=r.s.x;p.y=r.s.y;p.off={}}if(o.rat)p.ratio=r.s.ratio;if(o.rad)p.radius=r.s.radius;
+    if(o.grid){p.x=r.s.x;p.y=r.s.y;p.off={};p.lo={}}if(o.rat)p.ratio=r.s.ratio;if(o.rad)p.radius=r.s.radius;
     if(L.length>1&&o.pat&&o.spread){L.forEach(l=>delete p.locks[l.c]);learnMany(p,L.map((l,i)=>[l.c,r.cs[i],p.cells[l.c].slice()]))}else L.forEach((l,i)=>applyCells(p,l.c,r.cs[i],o));sel=L[0].c;group.clear();
     syncCtls();changed();checkpoint();F.fitted=null;drawPrev();$('score').textContent=Math.round(r.score*100)+'%';
     $('scoreNote').textContent=L.length>1?`de coincidencia promedio (antes ${Math.round(before*100)}%): ${L.map((l,i)=>l.c+' '+Math.round(r.per[i]*100)+'%').join(', ')}. Se puede deshacer.`:`de coincidencia con la foto (antes ${Math.round(before*100)}%). Se puede deshacer.`}
@@ -1011,7 +1013,7 @@ const lesson=[
   ['Empezá con una A','Vas a armar un abecedario entero a partir de una grilla. Todo lo que hagas se guarda en este proyecto y se puede deshacer con Ctrl + Z.'],
   ['Primero, la grilla','Los puntos violeta son la grilla de todas las letras: al moverlos cambia el abecedario completo. Separalos para engordar los trazos o juntalos para afinar los huecos. Abajo, Forma ajusta el redondeo y el ancho. Empezá por acá: es lo que más cambia el carácter.'],
   ['Dibujá con celdas','Con Celda, cada clic llena o vacía una celda de esta letra. Espejo copia el trazo del otro lado. Triángulo hace diagonales: su ángulo depende del tamaño de cada celda, así que mové la grilla antes de dibujarlas.'],
-  ['Contagiar, con cuidado','Contagiar está activo: al pintar una celda, cambian también las celdas parecidas de otras letras. Una sola celda puede cambiar diez letras. Después de cada clic mirá el abecedario; si rompió alguna, deshacé con Ctrl + Z o apagalo para trabajar solo en esta letra.'],
+  ['Contagiar, con cuidado','Contagiar viene apagado: cada clic cambia solo esta letra. Prendelo cuando quieras pasar un trazo al resto: al pintar una celda, cambian también las celdas parecidas de otras letras, y una sola celda puede cambiar diez. Mirá el abecedario después de cada clic; si rompió alguna, Ctrl + Z.'],
   ['Retocá letra por letra','Esquinas muestra los vértices de esta letra para moverlos de a uno: sirve para inclinar una pata o cortar un extremo a 45°. Solo cambia esta letra. Bloquear la separa de la grilla: para una M más ancha, subí Ancho, bloqueala y volvé Ancho a su valor.'],
   ['Leé tu diseño','Escribí en Texto de prueba una palabra con muchas letras distintas: ahí se ven los errores que el abecedario esconde. La barra de arriba ajusta el tamaño, el espaciado y los colores. Mayúsculas y Minúsculas cambian de lado el abecedario: las dos cajas se guardan y se exportan juntas.'],
   ['Tu taller está listo','En Mis tipografías tenés nueve modelos para empezar, entre ellos Rótulo, dibujada a mano con estas herramientas. Desde foto da un primer borrador a partir de un cartel o una letra impresa; después se retoca a mano. En Archivo podés exportar, cambiar de tema o repetir este recorrido.']
