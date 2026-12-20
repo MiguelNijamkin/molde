@@ -20,9 +20,4 @@ Es un solo archivo, `index.html`, sin instalación ni servidor: se abre con dobl
 
 Fuera de claude.ai, todo queda **solo en el navegador** de quien lo usa (localStorage). Si se borran los datos del navegador, se pierde: conviene bajar una copia desde "Mis tipografías". No hay cuentas ni servidor.
 
-## Créditos
-
-- Idea de grilla modular inspirada en LayByTheLake.
-- Exportación e importación de fuentes con [opentype.js](https://opentype.js.org/) (MIT), que se carga desde cdnjs.
-
 Licencia MIT, ver `LICENSE`.
