@@ -49,6 +49,10 @@ button.go:hover{background:#a82a07}
 #ed .an{fill:var(--acc);stroke:#fff;stroke-width:.9;cursor:grab}
 #ed .an:hover{r:4.8}
 #ed .an.sel{fill:#fff;stroke:var(--acc);stroke-width:1.4}
+#ed.pts .t{pointer-events:none}
+#ed .cp{fill:#fff;stroke:var(--acc);stroke-width:1;cursor:grab}
+#ed .cp:hover{stroke-width:1.8}
+#ed .cp.mv{fill:var(--acc);stroke:#fff}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
 .seg button{border:0;border-radius:0;min-height:36px}
@@ -152,6 +156,7 @@ kbd{font:13px/1 ui-monospace,monospace;border:1px solid var(--line);border-radiu
       <div class="seg" role="group" aria-label="Modo de dibujo">
         <button id="mCell" class="on" title="Cada clic llena o vacía una celda entera">Celda</button>
         <button id="mTri" title="Cada clic llena o vacía un triángulo: sirve para diagonales">Triángulo</button>
+        <button id="mPts" title="Muestra las esquinas del contorno de esta letra para moverlas a mano; no cambia las demás letras">Esquinas</button>
       </div>
       <button id="mirror" class="on" title="Lo que dibujás de un lado se copia del otro">Espejo</button>
       <button id="free" title="Mover un solo punto en vez de la línea entera (o Alt al arrastrar)">Punto suelto</button>
@@ -163,6 +168,7 @@ kbd{font:13px/1 ui-monospace,monospace;border:1px solid var(--line);border-radiu
       <button id="spread" class="on" title="Lo que cambiás en una celda se copia a todas las celdas que están en la misma situación en las demás letras">Contagiar</button>
       <button id="learnBtn" title="Compara esta letra con su forma original y copia esas diferencias al resto">Copiar estilo de esta letra</button>
       <button id="ownBtn" title="Quita los retoques que hiciste solo en esta letra">Quitar retoques</button>
+      <button id="ptsReset" hidden title="Devuelve a la grilla las esquinas movidas a mano en las letras elegidas">Esquinas a la grilla</button>
       <button id="styleClr" title="Borra todas las reglas de estilo">Borrar reglas</button>
     </div>
     <p class="note" style="margin:0">Arrastrá los puntos naranjas: la grilla es la misma para todas las letras. <kbd>Shift</kbd> fija el eje, <kbd>Alt</kbd> mueve un solo punto.</p>
@@ -250,7 +256,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const norm=c=>c.normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase();
 const GEO=['x','y','off','ratio','radius'];
 
-function fresh(name){return{id:uid(),name:name||'Sin título',updated:Date.now(),x:[.34,.66],y:[.2,.4,.6,.8],off:{},ratio:.62,radius:9,size:84,track:14,lead:30,align:'left',outline:false,mirror:true,ink:'#1d3bff',paper:'#ffffff',cells:Object.fromEntries(CH.map(c=>[c,parse(BASE[c])])),style:{},man:{},spread:true,open:true,locks:{},kern:{},sample:'EL VELOZ MURCIÉLAGO HINDÚ COMÍA FELIZ CARDILLO Y KIWI'}}
+function fresh(name){return{id:uid(),name:name||'Sin título',updated:Date.now(),x:[.34,.66],y:[.2,.4,.6,.8],off:{},ratio:.62,radius:9,size:84,track:14,lead:30,align:'left',outline:false,mirror:true,ink:'#1d3bff',paper:'#ffffff',cells:Object.fromEntries(CH.map(c=>[c,parse(BASE[c])])),style:{},man:{},pts:{},spread:true,open:true,locks:{},kern:{},sample:'EL VELOZ MURCIÉLAGO HINDÚ COMÍA FELIZ CARDILLO Y KIWI'}}
 function fix(p){const f=fresh();for(const k in f)if(p[k]===undefined)p[k]=f[k];for(const c of CH)if(!Array.isArray(p.cells[c])||p.cells[c].length!==15)p.cells[c]=parse(BASE[c]);return p}
 
 /* ---------- capas de forma ----------
@@ -283,9 +289,9 @@ function loops(cells,P){
     for(let g=0;g<400;g++){L.push(a);if(b===u0)break;const cs=(out.get(b)||[]).filter(v=>!used.has(b+'>'+v));if(!cs.length)break;
       const d1=sub(P[b],P[a]);let best=cs[0],ba=-9;for(const v of cs){const d2=sub(P[v],P[b]);const an=Math.atan2(cross(d1,d2),dot(d1,d2));if(an>ba){ba=an;best=v}}
       used.add(b+'>'+best);a=b;b=best}
-    res.push(simplify(L.map(id=>P[id])))}
+    const ids=simplify(L,P);res.push(Object.assign(ids.map(id=>P[id]),{ids}))}
   return res.filter(l=>l.length>2)}
-function simplify(L){let ch=true;while(ch&&L.length>3){ch=false;for(let i=0;i<L.length;i++){const n=L.length,p=L[(i-1+n)%n],v=L[i],q=L[(i+1)%n],d1=sub(v,p),d2=sub(q,v),l1=len(d1),l2=len(d2);
+function simplify(L,P){L=L.slice();let ch=true;while(ch&&L.length>3){ch=false;for(let i=0;i<L.length;i++){const n=L.length,p=P[L[(i-1+n)%n]],v=P[L[i]],q=P[L[(i+1)%n]],d1=sub(v,p),d2=sub(q,v),l1=len(d1),l2=len(d2);
   if(l1<1e-6||(Math.abs(cross(d1,d2))<1e-3*l1*l2&&dot(d1,d2)>0)){L.splice(i,1);ch=true;break}}}return L}
 function segs(L,r){const n=L.length,o=[];for(let k=0;k<n;k++){const p=L[(k-1+n)%n],v=L[k],q=L[(k+1)%n],l1=len(sub(p,v))||1,l2=len(sub(q,v))||1,rr=Math.max(0,Math.min(r,l1/2,l2/2));
   const a=[v[0]+(p[0]-v[0])/l1*rr,v[1]+(p[1]-v[1])/l1*rr],b=[v[0]+(q[0]-v[0])/l2*rr,v[1]+(q[1]-v[1])/l2*rr];
@@ -293,7 +299,9 @@ function segs(L,r){const n=L.length,o=[];for(let k=0;k<n;k++){const p=L[(k-1+n)%
 const f2=n=>Math.round(n*100)/100;
 function dOf(lps,r){return lps.map(L=>segs(L,r).map((s,k)=>(k?'L':'M')+f2(s[0][0])+' '+f2(s[0][1])+'C'+f2(s[1][0])+' '+f2(s[1][1])+' '+f2(s[2][0])+' '+f2(s[2][1])+' '+f2(s[3][0])+' '+f2(s[3][1])).join('')+'Z').join('')}
 const shapeOf=(p,c)=>p.locks[c]||p;
-function glyph(p,c){const s=shapeOf(p,c),g=geo(s),l=loops(eff(p,c),g.P);return{W:g.W,lps:l,r:s.radius,d:dOf(l,s.radius)}}
+/* esquinas movidas a mano en una sola letra: desplazamientos por punto, en fracciones del ancho y del alto */
+function movePts(P,W,o){if(!o)return P;const Q={...P};for(const id in o)if(Q[id])Q[id]=[Q[id][0]+o[id][0]*W,Q[id][1]+o[id][1]*100];return Q}
+function glyph(p,c){const s=shapeOf(p,c),g=geo(s),P=movePts(g.P,g.W,p.pts&&p.pts[c]),l=loops(eff(p,c),P);return{W:g.W,lps:l,r:s.radius,d:dOf(l,s.radius)}}
 
 /* ---------- estado ---------- */
 let group=new Set(),multi=false;const selAll=()=>[sel,...[...group].filter(c=>c!==sel)];
@@ -329,7 +337,7 @@ function renderAlpha(){const p=cur();alpha.innerHTML=CH.map(c=>{const g=glyph(p,
   return`<div class="tile${c===sel?' cur':''}${c!==sel&&group.has(c)?' grp':''}" data-c="${esc(c)}" role="button" tabindex="0" aria-label="Letra ${esc(c)}"><svg viewBox="${f2(-Math.max(0,(62-g.W)/2))} -4 ${f2(Math.max(g.W,62))} 108" preserveAspectRatio="xMidYMid meet">${p.outline?`<path d="${g.d}" fill="none" stroke="currentColor" stroke-width="1.6"/>`:`<path d="${g.d}" fill="currentColor"/>`}</svg><button class="lk${lk?' on':''}" data-lock="${esc(c)}" title="${lk?'Desbloquear':'Bloquear: no sigue los cambios de la grilla'}" aria-label="Bloquear ${esc(c)}">${lockIcon(lk)}</button></div>`}).join('')}
 const lockIcon=on=>`<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="${on?'currentColor':'none'}"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0${on?'v2':'V4'}"/></svg>`;
 function renderEd(){const p=cur(),s=shapeOf(p,sel),g=geo(s),P=g.P,W=g.W,lk=!!p.locks[sel],pad=14;
-  ed.setAttribute('viewBox',`${-pad} ${-pad} ${f2(W+pad*2)} ${100+pad*2}`);ed.classList.toggle('tri',mode==='tri');ed.style.background=p.paper;
+  ed.setAttribute('viewBox',`${-pad} ${-pad} ${f2(W+pad*2)} ${100+pad*2}`);ed.classList.toggle('tri',mode==='tri');ed.classList.toggle('pts',mode==='pts');ed.style.background=p.paper;
   const pt=id=>f2(P[id][0])+','+f2(P[id][1]);let h='';
   const pb=F.mode==='word'?(F.crops&&F.crops[sel]):photoBg;
   if(pb&&photoShow)h+=`<image href="${pb}" x="0" y="0" width="${f2(W)}" height="100" preserveAspectRatio="none" opacity="${photoOp}"/>`;
@@ -340,10 +348,12 @@ function renderEd(){const p=cur(),s=shapeOf(p,sel),g=geo(s),P=g.P,W=g.W,lk=!!p.l
   for(let i=1;i<3;i++)h+=`<polyline class="gl" points="${[0,1,2,3,4,5].map(j=>pt('c'+i+'_'+j)).join(' ')}"/>`;
   for(let j=1;j<5;j++)h+=`<polyline class="gl" points="${[0,1,2,3].map(i=>pt('c'+i+'_'+j)).join(' ')}"/>`;
   for(let k=0;k<15;k++){const c=k%3,r=k/3|0;for(const[bit,a,b,m]of tris(c,r))h+=`<polygon class="t" data-k="${k}" data-b="${bit}" points="${pt(a)} ${pt(b)} ${pt(m)}"/>`}
-  if(!lk)for(let i=1;i<3;i++)for(let j=1;j<5;j++){const q=P['c'+i+'_'+j];h+=`<circle class="an${p.off[i+','+j]?' sel':''}" data-a="${i},${j}" cx="${f2(q[0])}" cy="${f2(q[1])}" r="3.6"/>`}
+  const mv=p.pts[sel]||{};
+  if(mode==='pts'){const seen=new Set();for(const L of gl.lps)L.ids.forEach((id,n)=>{if(seen.has(id))return;seen.add(id);h+=`<rect class="cp${mv[id]?' mv':''}" data-p="${id}" x="${f2(L[n][0]-2.6)}" y="${f2(L[n][1]-2.6)}" width="5.2" height="5.2" rx="1"><title>Arrastrá para mover esta esquina; doble clic la devuelve</title></rect>`})}
+  else if(!lk)for(let i=1;i<3;i++)for(let j=1;j<5;j++){const q=P['c'+i+'_'+j];h+=`<circle class="an${p.off[i+','+j]?' sel':''}" data-a="${i},${j}" cx="${f2(q[0])}" cy="${f2(q[1])}" r="3.6"/>`}
   ed.innerHTML=h;$('edChar').textContent=sel;$('lockBtn').textContent=lk?'Desbloquear':'Bloquear';$('lockBtn').classList.toggle('on',lk);
   const nR=Object.keys(p.style).length,nM=Object.keys(p.man[sel]||{}).length,ng=selAll().length;$('edChar').textContent=ng>1?selAll().join(''):sel;$('edChar').style.fontSize=ng>3?'22px':'';$('multiBtn').classList.toggle('on',multi);
-  $('edNote').textContent=lk?'bloqueada: no sigue la grilla ni las reglas':(p.spread?'los cambios se contagian':'cambios solo en esta letra')+` · ${nR} regla${nR===1?'':'s'}`+(nM?` · ${nM} retoque${nM===1?'':'s'} propio${nM===1?'':'s'}`:'');
+  $('edNote').textContent=lk?'bloqueada: no sigue la grilla ni las reglas':(p.spread?'los cambios se contagian':'cambios solo en esta letra')+` · ${nR} regla${nR===1?'':'s'}`+(nM?` · ${nM} retoque${nM===1?'':'s'} propio${nM===1?'':'s'}`:'')+(Object.keys(p.pts[sel]||{}).length?` · ${Object.keys(p.pts[sel]).length} esquina${Object.keys(p.pts[sel]).length===1?'':'s'} movida${Object.keys(p.pts[sel]).length===1?'':'s'}`:'');
   $('spread').classList.toggle('on',p.spread)}
 
 /* texto con layout */
@@ -397,8 +407,9 @@ $('swap').onclick=()=>{const p=cur();[p.ink,p.paper]=[p.paper,p.ink];syncCtls();
 $('aL').onclick=()=>{cur().align='left';syncCtls();changed()};$('aC').onclick=()=>{cur().align='center';syncCtls();changed()};
 $('outline').onclick=()=>{cur().outline=!cur().outline;syncCtls();changed()};
 $('mirror').onclick=()=>{cur().mirror=!cur().mirror;syncCtls();changed()};
-$('mCell').onclick=()=>{mode='cell';$('mCell').classList.add('on');$('mTri').classList.remove('on');renderEd()};
-$('mTri').onclick=()=>{mode='tri';$('mTri').classList.add('on');$('mCell').classList.remove('on');renderEd()};
+function setEdMode(m){mode=m;for(const[id,v]of[['mCell','cell'],['mTri','tri'],['mPts','pts']])$(id).classList.toggle('on',v===m);$('ptsReset').hidden=m!=='pts';renderEd()}
+$('mCell').onclick=()=>setEdMode('cell');$('mTri').onclick=()=>setEdMode('tri');$('mPts').onclick=()=>setEdMode('pts');
+$('ptsReset').onclick=()=>{const p=cur(),cs=selAll().filter(c=>p.pts[c]&&Object.keys(p.pts[c]).length);if(!cs.length)return toast('No hay esquinas movidas en lo elegido');checkpoint();for(const c of cs)delete p.pts[c];changed();checkpoint();toast('Esquinas de vuelta en la grilla')};
 $('free').onclick=()=>{free=!free;$('free').classList.toggle('on',free)};
 $('clearG').onclick=()=>{const p=cur();for(const c of selAll()){p.cells[c]=Array(15).fill(0);p.man[c]={};if(p.locks[c])p.locks[c].cells=Array(15).fill(0)}changed()};
 $('multiBtn').onclick=()=>{multi=!multi;if(!multi)group.clear();renderShapes();toast(multi?'Tocá otras letras para sumarlas; los cambios del editor van a todas':'Una sola letra')};
@@ -436,10 +447,17 @@ function setCellOn(sel,k,bit,on){const p=cur(),L=p.locks[sel],cs=eff(p,sel),o=p.
     else{const base=styled(p,sel)[kk];if(nm===base)delete m[kk];else m[kk]=nm}};
   const ch={},app=(kk,bb)=>{const v=ch[kk]??cs[kk];ch[kk]=on?(v|bb):(v&~bb)};app(k,bit);if(p.mirror){const c=k%3,r=k/3|0;app(r*3+2-c,swapEW(bit))}
   for(const kk in ch)put(+kk,ch[kk])}
+/* espejo de una esquina: c{i}_{j} ↔ c{3-i}_{j}, m{c}_{r} ↔ m{2-c}_{r} */
+const mirrorId=id=>id[0]==='c'?'c'+(3-+id[1])+id.slice(2):'m'+(2-+id[1])+id.slice(2);
 ed.addEventListener('pointerdown',e=>{const t=e.target,p=cur();
+  if(t.dataset.p){e.preventDefault();const id=t.dataset.p,o=p.pts[sel]||{};drag={pt:id,o:toG(e),start:clone(o[id]||[0,0]),mstart:clone(o[mirrorId(id)]||[0,0])};ed.setPointerCapture(e.pointerId);return}
   if(t.dataset.a){e.preventDefault();const[i,j]=t.dataset.a.split(',').map(Number);drag={i,j,alt:e.altKey||free,o:toG(e),x:p.x.slice(),y:p.y.slice(),off:clone(p.off[i+','+j]||[0,0])};ed.setPointerCapture(e.pointerId);return}
   if(t.dataset.k!=null){e.preventDefault();const k=+t.dataset.k,bit=mode==='cell'?15:+t.dataset.b,cs=eff(p,sel);const on=mode==='cell'?cs[k]!==15:!(cs[k]&bit);paint={on,last:k+':'+bit};setCell(k,bit,on);changed()}});
-ed.addEventListener('pointermove',e=>{if(drag){const p=cur(),g=toG(e),W=100*p.ratio;let dx=g[0]-drag.o[0],dy=g[1]-drag.o[1];if(e.shiftKey){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0}
+ed.addEventListener('pointermove',e=>{if(drag){const p=cur(),g=toG(e),W=100*shapeOf(p,sel).ratio;let dx=g[0]-drag.o[0],dy=g[1]-drag.o[1];if(e.shiftKey){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0}
+    if(drag.pt){const o=p.pts[sel]||(p.pts[sel]={}),cl=(v,m)=>Math.max(-m,Math.min(m,v)),set=(id,v)=>{if(Math.abs(v[0])<.002&&Math.abs(v[1])<.002)delete o[id];else o[id]=v};
+      set(drag.pt,[cl(drag.start[0]+dx/W,.6),cl(drag.start[1]+dy/100,.4)]);const mid=mirrorId(drag.pt);
+      if(p.mirror&&mid!==drag.pt&&!e.altKey)set(mid,[cl(drag.mstart[0]-dx/W,.6),cl(drag.mstart[1]+dy/100,.4)]);
+      if(!raf)raf=requestAnimationFrame(()=>{raf=0;changed()});return}
     const key=drag.i+','+drag.j;
     if(drag.alt||e.altKey){p.off[key]=[Math.max(-.3,Math.min(.3,drag.off[0]+dx/W)),Math.max(-.2,Math.min(.2,drag.off[1]+dy/100))]}
     else{const xi=drag.i-1,yj=drag.j-1,X=[0,...p.x,1],Y=[0,...p.y,1];const nx=drag.x[xi]+dx/W,ny=drag.y[yj]+dy/100;
@@ -448,7 +466,7 @@ ed.addEventListener('pointermove',e=>{if(drag){const p=cur(),g=toG(e),W=100*p.ra
   if(paint){const t=document.elementFromPoint(e.clientX,e.clientY);if(t&&t.dataset&&t.dataset.k!=null&&ed.contains(t)){const k=+t.dataset.k,bit=mode==='cell'?15:+t.dataset.b,key=k+':'+bit;if(key!==paint.last){paint.last=key;setCell(k,bit,paint.on);changed()}}}});
 const endP=()=>{if(drag||paint){drag=null;paint=null;checkpoint()}};
 ed.addEventListener('pointerup',endP);ed.addEventListener('pointercancel',endP);window.addEventListener('pointerup',endP);
-ed.addEventListener('dblclick',e=>{const t=e.target;if(t.dataset.a){const p=cur();delete p.off[t.dataset.a];changed();toast('Punto vuelto a la grilla')}});
+ed.addEventListener('dblclick',e=>{const t=e.target;if(t.dataset.p){const p=cur(),o=p.pts[sel]||{};delete o[t.dataset.p];if(p.mirror)delete o[mirrorId(t.dataset.p)];changed();checkpoint();toast('Esquina vuelta a la grilla');return}if(t.dataset.a){const p=cur();delete p.off[t.dataset.a];changed();toast('Punto vuelto a la grilla')}});
 
 /* ---------- teclado ---------- */
 document.addEventListener('keydown',e=>{const inField=/INPUT|TEXTAREA|SELECT/.test(e.target.tagName),mod=e.ctrlKey||e.metaKey;
@@ -468,7 +486,7 @@ function ask(title,text,ok){return new Promise(res=>{modalRes=res;$('modalBox').
   $('modalBox').querySelector('h3').textContent=title;$('modalBox').querySelector('p').textContent=text;$('mOk').textContent=ok;$('modal').hidden=false;$('mOk').focus();$('mNo').onclick=()=>closeModal(false);$('mOk').onclick=()=>closeModal(true)})}
 function closeModal(v){if($('modal').hidden)return;$('modal').hidden=true;if(modalRes){modalRes(v);modalRes=null}}
 $('modal').onclick=e=>{if(e.target===$('modal'))closeModal(false)};
-function showKeys(){$('modalBox').innerHTML=`<h3>Atajos</h3><table>${[['Arrastrar un punto','mueve la línea entera'],['<kbd>Shift</kbd> + arrastrar','solo horizontal o vertical'],['<kbd>Alt</kbd> + arrastrar','un solo punto (o el botón Punto suelto)'],['Doble clic en un punto','lo devuelve a la grilla'],['<kbd>Alt</kbd> <kbd>←</kbd> <kbd>→</kbd> en el texto','kerning del par'],['Tecla de una letra','la abre en el editor'],['<kbd>Ctrl</kbd> + clic en una letra','la suma o la saca del grupo (o el botón Varias)'],['<kbd>Shift</kbd> + clic','suma todas las letras entre medio'],['<kbd>Esc</kbd>','vuelve a una sola letra'],['<kbd>←</kbd> <kbd>→</kbd>','letra anterior o siguiente'],['<kbd>Ctrl</kbd> <kbd>Z</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd>','deshacer, rehacer'],['<kbd>Ctrl</kbd> <kbd>S</kbd>','guardar ya']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table><div class="row" style="justify-content:flex-end"><button id="mNo">Cerrar</button></div>`;$('modal').hidden=false;$('mNo').onclick=()=>closeModal(false)}
+function showKeys(){$('modalBox').innerHTML=`<h3>Atajos</h3><table>${[['Arrastrar un punto','mueve la línea entera'],['<kbd>Shift</kbd> + arrastrar','solo horizontal o vertical'],['<kbd>Alt</kbd> + arrastrar','un solo punto (o el botón Punto suelto)'],['Doble clic en un punto','lo devuelve a la grilla'],['Modo Esquinas','arrastrás las esquinas del contorno de una sola letra; con Espejo se mueve también la del otro lado (<kbd>Alt</kbd> para mover solo una)'],['<kbd>Alt</kbd> <kbd>←</kbd> <kbd>→</kbd> en el texto','kerning del par'],['Tecla de una letra','la abre en el editor'],['<kbd>Ctrl</kbd> + clic en una letra','la suma o la saca del grupo (o el botón Varias)'],['<kbd>Shift</kbd> + clic','suma todas las letras entre medio'],['<kbd>Esc</kbd>','vuelve a una sola letra'],['<kbd>←</kbd> <kbd>→</kbd>','letra anterior o siguiente'],['<kbd>Ctrl</kbd> <kbd>Z</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd>','deshacer, rehacer'],['<kbd>Ctrl</kbd> <kbd>S</kbd>','guardar ya']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table><div class="row" style="justify-content:flex-end"><button id="mNo">Cerrar</button></div>`;$('modal').hidden=false;$('mNo').onclick=()=>closeModal(false)}
 $('fileBtn').onclick=e=>{e.stopPropagation();$('fileMenu').hidden=!$('fileMenu').hidden};
 document.addEventListener('click',e=>{if(!e.target.closest('#fileMenu'))$('fileMenu').hidden=true});
 $('undo').onclick=()=>undo(-1);$('redo').onclick=()=>undo(1);

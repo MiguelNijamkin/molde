@@ -7,6 +7,7 @@ Es un solo archivo, `index.html`, sin instalación ni servidor: se abre con dobl
 ## Qué hace
 
 - **Dibujar**: cada celda se divide en 4 triángulos, así hay diagonales y medias celdas. Con "Contagiar", un cambio en una letra se vuelve regla para todas las letras donde se da la misma situación.
+- **Esquinas**: arrastrás las esquinas del contorno de una letra para retocarla a mano, sin tocar las demás.
 - **Varias letras a la vez**: Ctrl o Shift + clic, o el botón "Varias".
 - **Mis tipografías**: galería de proyectos guardados, 8 modelos para empezar y copia de respaldo en `.json`.
 - **Desde foto**: subís la foto de una letra o de una palabra (dibujada, impresa, bordada) y Molde busca la grilla, el ancho y el redondeo que mejor la copian. Para una palabra, escribís qué dice y arrastrás sobre la foto para marcarla.
